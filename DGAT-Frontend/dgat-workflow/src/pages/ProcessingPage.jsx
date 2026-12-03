@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useFileUploader } from '../hooks/useFileUploader';
 
-const BACKEND_URL = 'http://localhost:3001'; // Your local backend
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL // Your local backend
 
 export default function ProcessingPage() {
   const [step, setStep] = useState(0);

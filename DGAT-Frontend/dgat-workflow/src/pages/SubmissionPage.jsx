@@ -13,19 +13,27 @@ export default function SubmissionPage() {
     e.preventDefault();
     
     if (!name.trim()) return setError('Validation Failed: Please enter your name.');
-    if (!email.trim() || !email.includes('@')) return setError('Validation Failed: Please enter a valid email.');
+    // Only validate email IF the user typed something into the field
+    if (email.trim() !== '' && !email.includes('@')) {
+      setError('Validation Failed: Please enter a valid email address.');
+      return;
+    }
     if (!file || file.length === 0) return setError('Validation Failed: Please select a document.');
 
     setError('');
     
+    // generate unique jobid
+    const jobId = crypto.randomUUID(); 
+    
     // Navigate to processing page and pass the data along
     // Make sure you are converting the FileList to an Array!
-    navigate('/processing', { 
-    state: { 
+    navigate(`/status/${jobId}`, { 
+      state: { 
         name, 
         email, 
-        files: Array.from(file) // <--- Ensure this says Array.from
-    } 
+        files: Array.from(file),
+        jobId 
+      } 
     });
   };
 
@@ -38,7 +46,7 @@ export default function SubmissionPage() {
           <input type="text" placeholder="Enter your full name" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="form-group">
-          <label>Email:</label>
+          <label>Email (Optional - for notification):</label>
           <input type="email" placeholder="Enter your email address" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="form-group">

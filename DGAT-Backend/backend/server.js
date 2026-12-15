@@ -11,6 +11,7 @@ const { QueueServiceClient } = require('@azure/storage-queue');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const jobStatusStore = new Map();
 
 // Middleware
 app.use(cors()); // Allow your React app to communicate with this API
@@ -45,13 +46,15 @@ app.post('/api/upload/init', async (req, res) => {
 // Route 2: Frontend notifies the backend that the upload to Azure Blob Storage is complete
 app.post('/api/upload/complete', async (req, res) => {
   try {
-    const { blobName, userEmail, originalFileName } = req.body;
-
-    if (!blobName || !userEmail) {
-      return res.status(400).json({ error: 'blobName and userEmail are required' });
+    const { blobName, userEmail, originalFileName, jobId } = req.body;
+    if (!blobName || !jobId) {
+      return res.status(400).json({ error: 'blobName and jobID are required' });
     }
-    // Trigger the DGAT tool by sending a message to the queue
-    await enqueueAnalysisTask(blobName, userEmail, originalFileName);
+    // 1. Initialize job status
+    jobStatusStore.set(jobId, { status: 'queued', updatedAt: new Date() });
+
+    // Trigger the DGAT tool by sending a message to the queue with the jobid
+    await enqueueAnalysisTask(blobName, userEmail, originalFileName, jobId);
 
     res.status(200).json({ 
       success: true, 
@@ -62,6 +65,32 @@ app.post('/api/upload/complete', async (req, res) => {
     console.error('Error enqueueing task:', error);
     res.status(500).json({ error: 'Failed to queue file for analysis' });
   }
+});
+
+// this is for retrieving the job
+app.get('/api/status/:jobId', (req, res) => {
+  const jobId = req.params.jobId;
+  const status = jobStatusStore.get(jobId);
+  
+  if (!status) {
+    return res.status(404).json({ error: 'Job not found' });
+  }
+  
+  res.status(200).json(status);
+});
+
+// Add this new route to receive updates from the Python worker
+app.post('/api/status/:jobId', (req, res) => {
+  const { jobId } = req.params;
+  const { status } = req.body;
+  
+  if (jobStatusStore.has(jobId)) {
+    jobStatusStore.set(jobId, { status, updatedAt: new Date() });
+    console.log(`Updated Job ${jobId} to ${status}`);
+    return res.status(200).json({ success: true });
+  }
+  
+  res.status(404).json({ error: 'Job not found' });
 });
 
 // Simulated endpoint to trigger the email (for local testing)

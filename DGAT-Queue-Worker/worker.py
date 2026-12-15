@@ -38,15 +38,22 @@ def main():
                     data = json.loads(msg.content)
                     blob_name = data.get("blobName")
                     user_email = data.get("userEmail")
+                    job_id = data.get("jobId")
                     
-                    if blob_name:
-                        print(f"Processing {blob_name}...")
-                        
-                        # 1. Download the file from Blob Storage
+                    if blob_name and job_id:
+                        print(f"Processing {blob_name} (Job ID: {job_id})...")
+
+                        # Tell Backend the job is running
+                        try:
+                            requests.post(f"{BACKEND_URL}/api/status/{job_id}", json={"status": "processing"})
+                        except Exception as e:
+                            print(f"Failed to update status: {e}")
+
+                        # Download the file from Blob Storage
                         blob_client = BlobClient.from_connection_string(CONNECTION_STRING, CONTAINER_NAME, blob_name)
                         file_data = blob_client.download_blob().readall()
                         
-                        # 2. Send file to the DGAT API Container
+                        # Send file to the DGAT API Container
                         files = {'file': (blob_name, file_data, 'application/octet-stream')}
                         response = requests.post(DGAT_API_URL, files=files)
                         response.raise_for_status() # Check for HTTP errors
@@ -54,17 +61,24 @@ def main():
                         analysis_results = response.json()
                         print(f"✅ Analysis complete for {blob_name}")
 
-                        # 3. Trigger the Email Notification (via your Node Backend)
-                        email_payload = {
-                            "email": user_email,
-                            "fileName": blob_name,
-                            "simulatedResults": str(analysis_results)
-                        }
+                        # Tell Backend the job is completed
                         try:
-                            requests.post(f"{BACKEND_URL}/api/analyze/complete", json=email_payload)
-                            print("✅ Email notification triggered.")
-                        except Exception as email_err:
-                            print(f"⚠️ Failed to trigger email, but analysis succeeded: {email_err}")
+                            requests.post(f"{BACKEND_URL}/api/status/{job_id}", json={"status": "completed"})
+                        except Exception as e:
+                            print(f"Failed to update status: {e}")
+
+                        # Trigger the Email Notification (via your Node Backend)
+                        if user_email:
+                            email_payload = {
+                                "email": user_email,
+                                "fileName": blob_name,
+                                "simulatedResults": str(analysis_results)
+                            }
+                            try:
+                                requests.post(f"{BACKEND_URL}/api/analyze/complete", json=email_payload)
+                                print("✅ Email notification triggered.")
+                            except Exception as email_err:
+                                print(f"⚠️ Failed to trigger email, but analysis succeeded: {email_err}")
 
                         # 4. Delete the message only after everything succeeds
                         queue_client.delete_message(msg)

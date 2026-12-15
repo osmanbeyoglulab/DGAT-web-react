@@ -2,9 +2,9 @@
 import { useState, useEffect } from 'react';
 import { chunkFiles } from '../utils/fileUtils';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL; // Replace with your Azure App Service URL in production
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'; // Replace with your Azure App Service URL in production
 
-export const useFileUploader = (files, userEmail = 'user@example.com', maxSizeMB = 5) => {
+export const useFileUploader = (files, userEmail, jobId, maxSizeMB = 5) => {
   const [currentBatch, setCurrentBatch] = useState(0);
   const [totalBatches, setTotalBatches] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
@@ -58,7 +58,8 @@ export const useFileUploader = (files, userEmail = 'user@example.com', maxSizeMB
               body: JSON.stringify({ 
                 blobName, 
                 userEmail, 
-                originalFileName: file.name 
+                originalFileName: file.name, 
+                jobId: jobId
               })
             });
 

@@ -8,7 +8,7 @@ import SubmissionPage from './pages/SubmissionPage';
 import ProcessingPage from './pages/ProcessingPage';
 import EmailSuccessPage from './pages/EmailSuccessPage';
 import AnalyzePage from './pages/AnalyzePage';
-// Import the new pages
+import StatusPage from './pages/StatusPage';
 import AboutPage from './pages/AboutPage';
 import HelpPage from './pages/HelpPage';
 import ExploreModelPage from './pages/ExploreModelPage';
@@ -68,10 +68,11 @@ export default function App() {
               <Route path="/processing" element={<ProcessingPage />} />
               <Route path="/success" element={<EmailSuccessPage />} />
               <Route path="/analyze" element={<AnalyzePage />} />
-              {/* New Routes */}
               <Route path="/about" element={<AboutPage />} />
               <Route path="/help" element={<HelpPage />} />
               <Route path="/explore" element={<ExploreModelPage />} />
+              <Route path="/submission" element={<SubmissionPage />} />
+              <Route path="/status/:jobId" element={<StatusPage />} />
             </Routes>
           </div>
         </main>

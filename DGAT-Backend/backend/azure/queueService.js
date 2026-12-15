@@ -2,7 +2,7 @@
 const { QueueServiceClient } = require('@azure/storage-queue');
 const { response } = require('express');
 
-async function enqueueAnalysisTask(blobName, userEmail, originalFileName) {
+async function enqueueAnalysisTask(blobName, userEmail, originalFileName, jobId) {
   try {
 
 
@@ -21,7 +21,8 @@ async function enqueueAnalysisTask(blobName, userEmail, originalFileName) {
       blobName,
       userEmail,
       originalFileName: originalFileName || blobName,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(), 
+      jobId
     };
     
     const messageString = JSON.stringify(messagePayload);

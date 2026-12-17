@@ -79,6 +79,20 @@ app.get('/api/status/:jobId', (req, res) => {
   res.status(200).json(status);
 });
 
+// Add this endpoint near your other app.get routes
+app.get('/api/admin/jobs', (req, res) => {
+  // Convert the Map to an array of objects
+  const jobs = Array.from(jobStatusStore.entries()).map(([jobId, data]) => ({
+    jobId,
+    ...data
+  }));
+  
+  // Sort so the newest jobs are at the top
+  jobs.sort((a, b) => b.updatedAt - a.updatedAt);
+  
+  res.status(200).json(jobs);
+});
+
 // Add this new route to receive updates from the Python worker
 app.post('/api/status/:jobId', (req, res) => {
   const { jobId } = req.params;

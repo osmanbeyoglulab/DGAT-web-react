@@ -12,6 +12,7 @@ import StatusPage from './pages/StatusPage';
 import AboutPage from './pages/AboutPage';
 import HelpPage from './pages/HelpPage';
 import ExploreModelPage from './pages/ExploreModelPage';
+import AdminPage from './pages/AdminPage';
 
 export default function App() {
   const [showBanner, setShowBanner] = useState(() => {
@@ -51,6 +52,9 @@ export default function App() {
             <NavLink to="/about" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
               ℹ️ About
             </NavLink>
+            <NavLink to="/admin" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
+              ⚙️ Admin  
+            </NavLink>
           </nav>
         </aside>
 
@@ -73,6 +77,7 @@ export default function App() {
               <Route path="/explore" element={<ExploreModelPage />} />
               <Route path="/submission" element={<SubmissionPage />} />
               <Route path="/status/:jobId" element={<StatusPage />} />
+              <Route path="/admin" element={<AdminPage />} />
             </Routes>
           </div>
         </main>

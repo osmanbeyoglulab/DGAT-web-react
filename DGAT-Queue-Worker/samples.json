@@ -1,0 +1,8 @@
+[
+  {
+    "id": "lymph-node",
+    "blobName": "V1_Human_Lymph_Node.h5ad",
+    "displayName": "Human Lymph Node (10x Visium)",
+    "description": "Public 10x Visium human lymph node dataset used for DGAT spatial protein inference."
+  }
+]

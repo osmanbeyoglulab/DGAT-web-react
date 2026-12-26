@@ -10,6 +10,10 @@ export default function StatusPage() {
   const location = useLocation();
   
   const files = location.state?.files || [];
+  const hasFiles = files.length > 0;
+  const isSample = Boolean(location.state?.sample);
+  const sampleName = location.state?.sampleName || '';
+
   const email = location.state?.email || '';
   
   const [jobStatus, setJobStatus] = useState('queued');

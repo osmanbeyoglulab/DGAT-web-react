@@ -62,7 +62,6 @@ export default function App() {
         <main className="main-content">
           <header className="main-header">
             <h1>DGAT Workflow System</h1>
-            <p>Deep learning prediction of protein abundance using expression data</p>
           </header>
 
           <div className="content-wrapper">
@@ -87,7 +86,9 @@ export default function App() {
       {showBanner && (
         <div className="bottom-banner">
           <p>
-            This web tool is free and open to all users; no login is required. It is intended for Research Use Only. By accessing this site, you agree to our <a href="#privacy">Privacy Policy</a>.
+            This website is free and open to all users and there is no login requirement.
+            It is intended for Research Use Only. By accessing this site, you agree to our{' '}
+            <a href="#privacy">Privacy Policy</a>.
           </p>
           <button className="banner-close-btn" onClick={handleDismissBanner}>
             Got It!

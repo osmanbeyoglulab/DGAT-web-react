@@ -39,13 +39,16 @@ def main():
                     blob_name = data.get("blobName")
                     user_email = data.get("userEmail")
                     job_id = data.get("jobId")
+                    container_name = data.get("containerName") or CONTAINER_NAME
                     
                     if blob_name and job_id:
-                        print(f"Processing {blob_name} (Job ID: {job_id})...")
+                        print(f"Processing {blob_name} from {container_name} (Job ID: {job_id})...")
 
                         # Tell Backend the job is running
                         try:
-                            requests.post(f"{BACKEND_URL}/api/status/{job_id}", json={"status": "processing"})
+                            requests.post(f"{BACKEND_URL}/api/status/{job_id}", 
+                                          json={"status": "processing"}, 
+                                          timeout = 30)
                         except Exception as e:
                             print(f"Failed to update status: {e}")
 
@@ -63,7 +66,10 @@ def main():
 
                         # Tell Backend the job is completed
                         try:
-                            requests.post(f"{BACKEND_URL}/api/status/{job_id}", json={"status": "completed"})
+                            requests.post(
+                                f"{BACKEND_URL}/api/status/{job_id}",
+                                json={"status": "completed"}
+                            )
                         except Exception as e:
                             print(f"Failed to update status: {e}")
 

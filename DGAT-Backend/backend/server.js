@@ -1,11 +1,19 @@
 // server.js
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 require('dotenv').config();
+
+const {
+  listSamples,
+  getSample,
+  generateSampleDownloadUrl,
+  SAMPLE_CONTAINER
+} = require('./azure/blobService');
 
 const { generateUploadSasToken } = require('./azure/blobService');
 const { enqueueAnalysisTask } = require('./azure/queueService');
-const { configureAzuriteCors } = require('./setCors'); 
+const { configureAzuriteCors } = require('./setCors');
 const { sendAnalysisCompleteEmail } = require('./azure/emailService'); // <-- Import
 const { QueueServiceClient } = require('@azure/storage-queue');
 
@@ -32,9 +40,9 @@ app.post('/api/upload/init', async (req, res) => {
     // Get the secure SAS URL from Azure
     const { blobUrl } = await generateUploadSasToken(process.env.AZURE_CONTAINER_NAME, uniqueBlobName);
 
-    res.status(200).json({ 
-      uploadUrl: blobUrl, 
-      blobName: uniqueBlobName 
+    res.status(200).json({
+      uploadUrl: blobUrl,
+      blobName: uniqueBlobName
     });
 
   } catch (error) {
@@ -56,9 +64,9 @@ app.post('/api/upload/complete', async (req, res) => {
     // Trigger the DGAT tool by sending a message to the queue with the jobid
     await enqueueAnalysisTask(blobName, userEmail, originalFileName, jobId);
 
-    res.status(200).json({ 
-      success: true, 
-      message: 'File successfully queued for analysis', 
+    res.status(200).json({
+      success: true,
+      message: 'File successfully queued for analysis',
     });
 
   } catch (error) {
@@ -71,11 +79,11 @@ app.post('/api/upload/complete', async (req, res) => {
 app.get('/api/status/:jobId', (req, res) => {
   const jobId = req.params.jobId;
   const status = jobStatusStore.get(jobId);
-  
+
   if (!status) {
     return res.status(404).json({ error: 'Job not found' });
   }
-  
+
   res.status(200).json(status);
 });
 
@@ -86,10 +94,10 @@ app.get('/api/admin/jobs', (req, res) => {
     jobId,
     ...data
   }));
-  
+
   // Sort so the newest jobs are at the top
   jobs.sort((a, b) => b.updatedAt - a.updatedAt);
-  
+
   res.status(200).json(jobs);
 });
 
@@ -97,13 +105,13 @@ app.get('/api/admin/jobs', (req, res) => {
 app.post('/api/status/:jobId', (req, res) => {
   const { jobId } = req.params;
   const { status } = req.body;
-  
+
   if (jobStatusStore.has(jobId)) {
     jobStatusStore.set(jobId, { status, updatedAt: new Date() });
     console.log(`Updated Job ${jobId} to ${status}`);
     return res.status(200).json({ success: true });
   }
-  
+
   res.status(404).json({ error: 'Job not found' });
 });
 
@@ -134,4 +142,68 @@ app.post('/api/analyze/complete', async (req, res) => {
 app.listen(PORT, async () => { // <-- Make callback async
   console.log(`Backend API running on http://localhost:${PORT}`);
   await configureAzuriteCors(); // <-- Run CORS setup on startup
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Backend API running on port ${PORT}`);
+});
+
+// List available sample datasets
+app.get('/api/samples', async (req, res) => {
+  try {
+    const samples = await listSamples();
+    res.status(200).json(samples);
+  } catch (error) {
+    console.error('❌ Error listing samples:', error.message);
+    res.status(500).json({ error: 'Failed to list sample datasets' });
+  }
+});
+
+// Start a sample analysis job
+app.post('/api/samples/:sampleId/run', async (req, res) => {
+  try {
+    const sample = await getSample(req.params.sampleId);
+    const jobId = crypto.randomUUID();
+
+    jobStatusStore.set(jobId, {
+      status: 'queued',
+      updatedAt: new Date(),
+      sample: true
+    });
+
+    await enqueueAnalysisTask(
+      sample.blobName,
+      '',
+      sample.blobName,
+      jobId,
+      SAMPLE_CONTAINER
+    );
+
+    res.status(200).json({
+      success: true,
+      jobId,
+      sampleId: sample.id,
+      blobName: sample.blobName
+    });
+  } catch (error) {
+    if (error.message === 'Sample not found') {
+      return res.status(404).json({ error: 'Sample not found' });
+    }
+    console.error('❌ Error starting sample job:', error.message);
+    res.status(500).json({ error: 'Failed to start sample job' });
+  }
+});
+
+// Issue a short-lived download URL for a sample
+app.get('/api/samples/:sampleId/download-url', async (req, res) => {
+  try {
+    const downloadUrl = await generateSampleDownloadUrl(req.params.sampleId);
+    res.status(200).json({ downloadUrl });
+  } catch (error) {
+    if (error.message === 'Sample not found') {
+      return res.status(404).json({ error: 'Sample not found' });
+    }
+    console.error('❌ Error creating sample download URL:', error.message);
+    res.status(500).json({ error: 'Failed to create download URL' });
+  }
 });

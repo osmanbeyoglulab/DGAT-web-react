@@ -18,6 +18,7 @@ export default function StatusPage() {
   
   const [jobStatus, setJobStatus] = useState('queued');
   const [uploadError, setUploadError] = useState(null);
+  const [results, setResults] = useState(null);
 
   // Reuse your existing hook to handle the actual upload
   // Pass the jobId into the hook so it sends it to the backend
@@ -46,8 +47,10 @@ export default function StatusPage() {
           const data = await res.json();
           if (data.status === 'completed') {
             setJobStatus('completed');
-            clearInterval(interval);
-          } else if (data.status === 'failed') {
+            setResults(data.results || null);
+            return true;
+          } 
+          else if (data.status === 'failed') {
             setJobStatus('failed');
             clearInterval(interval);
           }
@@ -82,8 +85,39 @@ export default function StatusPage() {
         )}
         {jobStatus === 'completed' && (
           <div className="success-card">
-            <h3>✅ Analysis Complete!</h3>
-            <button className="btn-primary">View Results</button>
+            <h3>✅ Analysis Complete</h3>
+            {results ? (
+              <div style={{ textAlign: 'left', marginTop: '1rem' }}>
+                <h4>Inferred protein summary</h4>
+                {Array.isArray(results.proteins) ? (
+                  <table className="results-table">
+                    <thead>
+                      <tr>
+                        <th>Protein</th>
+                        <th>Mean inferred abundance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {results.proteins.map((p) => (
+                        <tr key={p.name}>
+                          <td>{p.name}</td>
+                          <td>{p.mean?.toFixed?.(3) ?? p.mean}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <pre>{JSON.stringify(results, null, 2)}</pre>
+                )}
+                {results.downloadUrl && (
+                  <a href={results.downloadUrl} className="btn-primary btn-link" target="_blank" rel="noreferrer">
+                    Download Results (CSV/JSON)
+                  </a>
+                )}
+              </div>
+            ) : (
+              <p>Results are not available for this job.</p>
+            )}
           </div>
         )}
         {jobStatus === 'failed' && (

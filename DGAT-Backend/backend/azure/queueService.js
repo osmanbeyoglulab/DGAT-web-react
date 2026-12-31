@@ -25,9 +25,7 @@ async function enqueueAnalysisTask(blobName, userEmail, originalFileName, jobId,
       jobId
     };
     
-    if (containerName) {
-      messagePayload.containerName = containerName;
-    }
+    if (containerName) messagePayload.containerName = containerName;
     
     const messageString = JSON.stringify(messagePayload);
     const response = await queueClient.sendMessage(messageString); 

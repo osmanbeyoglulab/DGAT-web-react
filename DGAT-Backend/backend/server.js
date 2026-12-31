@@ -4,18 +4,17 @@ const cors = require('cors');
 const crypto = require('crypto');
 require('dotenv').config();
 
+
 const {
+  generateUploadSasToken,
   listSamples,
   getSample,
-  generateSampleDownloadUrl,
+  generateSampleDownloaUrl,
   SAMPLE_CONTAINER
 } = require('./azure/blobService');
 
-const { generateUploadSasToken } = require('./azure/blobService');
 const { enqueueAnalysisTask } = require('./azure/queueService');
-const { configureAzuriteCors } = require('./setCors');
 const { sendAnalysisCompleteEmail } = require('./azure/emailService'); // <-- Import
-const { QueueServiceClient } = require('@azure/storage-queue');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -25,20 +24,47 @@ const jobStatusStore = new Map();
 app.use(cors()); // Allow your React app to communicate with this API
 app.use(express.json()); // Parse incoming JSON payloads
 
+// ---------------------------------------------------------------------------
+// In-memory job store (for local/demo use)
+// Each entry: { status, updatedAt, createdAt, sample?, resultsSummary?, proteins?, error? }
+// For production durability, migrate this to Cosmos DB / Redis / Table Storage.
+// ---------------------------------------------------------------------------
+
+function createJobRecord(extra = {}) {
+  const now = new Date();
+  return {
+    status: 'queued',
+    createdAt: now,
+    updatedAt: now,
+    ...extra
+  };
+}
+
+
+
+// ---------------------------------------------------------------------------
+// Health / root
+// ---------------------------------------------------------------------------
+app.get('/', (req, res) => {
+  res.status(200).json({
+    status: 'online',
+    service: 'DGAT Backend API'
+  });
+});
+
 // Route 1: Frontend asks for permission to upload a specific file
 app.post('/api/upload/init', async (req, res) => {
   try {
-    const { fileName, fileSize } = req.body;
+    const { fileName, fileSize } = req.body || {};
 
     if (!fileName || !fileSize) {
       return res.status(400).json({ error: 'fileName and fileSize are required' });
     }
 
     // Generate a unique blob name to prevent overwriting files with the same name
+    const containerName = process.env.AZURE_CONTAINER_NAME || 'raw-uploads';
     const uniqueBlobName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}-${fileName}`;
-
-    // Get the secure SAS URL from Azure
-    const { blobUrl } = await generateUploadSasToken(process.env.AZURE_CONTAINER_NAME, uniqueBlobName);
+    const { blobUrl } = await generateUploadSasToken(containerName, uniqueBlobName);
 
     res.status(200).json({
       uploadUrl: blobUrl,
@@ -54,15 +80,21 @@ app.post('/api/upload/init', async (req, res) => {
 // Route 2: Frontend notifies the backend that the upload to Azure Blob Storage is complete
 app.post('/api/upload/complete', async (req, res) => {
   try {
-    const { blobName, userEmail, originalFileName, jobId } = req.body;
+    const { blobName, userEmail, originalFileName, jobId } = req.body || {};
     if (!blobName || !jobId) {
       return res.status(400).json({ error: 'blobName and jobID are required' });
     }
     // 1. Initialize job status
-    jobStatusStore.set(jobId, { status: 'queued', updatedAt: new Date() });
+    jobStatusStore.set(jobId, createJobRecord({ sample: false }));
 
     // Trigger the DGAT tool by sending a message to the queue with the jobid
-    await enqueueAnalysisTask(blobName, userEmail, originalFileName, jobId);
+    await enqueueAnalysisTask(
+      blobName, 
+      userEmail || '', 
+      originalFileName || blobName, 
+      jobId, 
+      process.env.AZURE_CONTAINER_NAME || 'raw-uploads'
+    );
 
     res.status(200).json({
       success: true,
@@ -77,17 +109,21 @@ app.post('/api/upload/complete', async (req, res) => {
 
 // this is for retrieving the job
 app.get('/api/status/:jobId', (req, res) => {
-  const jobId = req.params.jobId;
-  const status = jobStatusStore.get(jobId);
+  const { jobId } = req.params;
+    const job = jobStatusStore.get(jobId);
 
-  if (!status) {
+  if (!job) {
     return res.status(404).json({ error: 'Job not found' });
   }
 
-  res.status(200).json(status);
+  res.status(200).json({
+    jobId,
+    ...job
+  });
 });
 
-// Add this endpoint near your other app.get routes
+// List all jobs (in-memory). For production, back this with a database
+// and protect the route with authentication.
 app.get('/api/admin/jobs', (req, res) => {
   // Convert the Map to an array of objects
   const jobs = Array.from(jobStatusStore.entries()).map(([jobId, data]) => ({
@@ -96,7 +132,7 @@ app.get('/api/admin/jobs', (req, res) => {
   }));
 
   // Sort so the newest jobs are at the top
-  jobs.sort((a, b) => b.updatedAt - a.updatedAt);
+  jobs.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
   res.status(200).json(jobs);
 });
@@ -104,48 +140,65 @@ app.get('/api/admin/jobs', (req, res) => {
 // Add this new route to receive updates from the Python worker
 app.post('/api/status/:jobId', (req, res) => {
   const { jobId } = req.params;
-  const { status } = req.body;
+  const { status, resultsSummary, proteins, error } = req.body || {};
 
-  if (jobStatusStore.has(jobId)) {
-    jobStatusStore.set(jobId, { status, updatedAt: new Date() });
-    console.log(`Updated Job ${jobId} to ${status}`);
-    return res.status(200).json({ success: true });
+  const existing = jobStatusStore.get(jobId);
+
+  if (!existing) {
+    return res.status(404).json({ error: 'Job not found' });
   }
 
-  res.status(404).json({ error: 'Job not found' });
+  const updated = {
+    ...existing,
+    updatedAt: new Date()
+  };
+
+if (status) updated.status = status;
+
+  if (resultsSummary && typeof resultsSummary === 'object') {
+    updated.resultsSummary = {
+      ...(existing.resultsSummary || {}),
+      ...resultsSummary
+    };
+  }
+
+  if (Array.isArray(proteins)) {
+    updated.proteins = proteins;
+  }
+
+  if (error) {
+    updated.error = String(error);
+  }
+
+  jobStatusStore.set(jobId, updated);
+  console.log(`📡 Updated Job ${jobId} to ${updated.status}`);
+
+  res.status(200).json({ success: true });
 });
 
-// Simulated endpoint to trigger the email (for local testing)
+// Email route (invoked by Queue Worker when user supplied an email)
 app.post('/api/analyze/complete', async (req, res) => {
   try {
-    const { email, fileName, simulatedResults } = req.body;  //this is currently set to simulated results should just be results but will leave it as it 
+    const { email, fileName, simulatedResults, results } = req.body || {};  
 
     if (!email || !fileName) {
       return res.status(400).json({ error: 'email and fileName are required' });
     }
 
     // Mock AI analysis results for the demo
-    const mockResults = simulatedResults || `Document processed successfully.\nAI Summary: This document appears to be a valid submission.\nConfidence Score: 98%`;
+    const resultsText =
+      simulatedResults ||
+      (results ? JSON.stringify(results, null, 2) : 'Analysis completed successfully.');
 
     // Send the email
-    await sendAnalysisCompleteEmail(email, fileName, mockResults);
+    await sendAnalysisCompleteEmail(email, fileName, resultsText);
 
     res.status(200).json({ success: true, message: 'Email sent successfully' });
 
   } catch (error) {
-    console.error('Error in /api/analyze/complete:', error);
+    console.error('Error in /api/analyze/complete:', error.message);
     res.status(500).json({ error: 'Failed to send email' });
   }
-});
-
-// Start the server
-app.listen(PORT, async () => { // <-- Make callback async
-  console.log(`Backend API running on http://localhost:${PORT}`);
-  await configureAzuriteCors(); // <-- Run CORS setup on startup
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Backend API running on port ${PORT}`);
 });
 
 // List available sample datasets
@@ -165,19 +218,21 @@ app.post('/api/samples/:sampleId/run', async (req, res) => {
     const sample = await getSample(req.params.sampleId);
     const jobId = crypto.randomUUID();
 
-    jobStatusStore.set(jobId, {
-      status: 'queued',
-      updatedAt: new Date(),
-      sample: true
-    });
+    jobStatusStore.set(
+      jobId,
+      createJobRecord({
+        sample: true,
+        sampleId: sample.id,
+        fileName: sample.blobName
+      })
+    );
 
     await enqueueAnalysisTask(
-      sample.blobName,
-      '',
-      sample.blobName,
-      jobId,
-      SAMPLE_CONTAINER
-    );
+      sample.blobName, 
+      '', 
+      sample.blobName, 
+      jobId, 
+      SAMPLE_CONTAINER);
 
     res.status(200).json({
       success: true,
@@ -206,4 +261,8 @@ app.get('/api/samples/:sampleId/download-url', async (req, res) => {
     console.error('❌ Error creating sample download URL:', error.message);
     res.status(500).json({ error: 'Failed to create download URL' });
   }
+});
+
+app.listen(PORT, '0.0.0.0', async () => {
+  console.log(`Backend API running on port ${PORT}`);
 });

@@ -68,6 +68,11 @@ export default function AdminPage() {
                 <td style={{ padding: '10px', fontSize: '0.9rem', color: '#666' }}>
                   {new Date(job.updatedAt).toLocaleTimeString()}
                 </td>
+                <td style={{ padding: '10px' }}>
+                  <a href={`/status/${job.jobId}`} target="_blank" rel="noreferrer">
+                    View Results
+                  </a>
+                </td>
               </tr>
             ))}
           </tbody>
